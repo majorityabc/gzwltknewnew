@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma as db } from "@/lib/prisma";
+import { docxToPdf } from "@/lib/paper-preview";
 
 /** 试卷库：列表 + 上传 */
 
@@ -94,6 +95,11 @@ export async function POST(request: NextRequest) {
       },
       select: { id: true },
     });
+    // 后台预热：上传完立刻把 docx 转成 PDF 缓存起来，之后"查看"秒开
+    if (!isPdf) {
+      const buf = Buffer.from(fileData, "base64");
+      docxToPdf(paper.id, buf).catch((e) => console.warn(`[paper-preview] 预热失败 id=${paper.id}:`, e instanceof Error ? e.message : e));
+    }
     return NextResponse.json({ data: paper });
   } catch (error) {
     console.error("POST /api/papers error:", error);
