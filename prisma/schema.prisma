@@ -143,7 +143,8 @@ model PaperFolder {
 // 课上学生提问的原始记录：一句话/一张截图即可，按 课本→章→课时 归类
 model StudentQuestion {
   id          Int       @id @default(autoincrement())
-  content     String    @default("")                 // 学生原话（纯文本）
+  content     String    @default("")                 // 问题内容（TipTap JSON：文字/公式/图片占位）
+  contentText String    @default("")                 // 纯文本版（搜索/AI/列表摘要用）
   studentName String?   @map("student_name")          // 谁问的（可空）
   textbookId  Int?      @map("textbook_id")
   textbook    Textbook? @relation(fields: [textbookId], references: [id])

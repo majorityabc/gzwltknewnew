@@ -34,7 +34,12 @@ export async function PATCH(
 
     const body = await request.json();
     const data: Record<string, unknown> = {};
-    if (body.content !== undefined) data.content = String(body.content).trim();
+    if (body.content !== undefined) {
+      const { normalizeContent } = await import("@/lib/normalize-content");
+      const { content, contentText } = normalizeContent(String(body.content));
+      data.content = content;
+      data.contentText = contentText;
+    }
     if (body.studentName !== undefined) data.studentName = body.studentName ? String(body.studentName).trim().slice(0, 30) : null;
     if (body.textbookId !== undefined) data.textbookId = body.textbookId ? Number(body.textbookId) : null;
     if (body.chapterId !== undefined) data.chapterId = body.chapterId ? Number(body.chapterId) : null;

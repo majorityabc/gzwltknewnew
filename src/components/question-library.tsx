@@ -16,6 +16,7 @@ interface LessonItem { id: number; title: string }
 interface QuestionItem {
   id: number;
   content: string;
+  contentText: string;
   studentName: string | null;
   explanation: string;
   askedAt: string;
@@ -181,6 +182,9 @@ export function QuestionLibrary() {
 
   const [lightbox, setLightbox] = useState("");
   const fileRef = useRef<HTMLInputElement>(null);
+  const ocrFileRef = useRef<HTMLInputElement>(null);
+  const [ocrBusy, setOcrBusy] = useState(0);
+  const [ocrMsg, setOcrMsg] = useState("");
 
   // ===== 初始化 =====
   useEffect(() => {
@@ -272,6 +276,61 @@ export function QuestionLibrary() {
     if (fileRef.current) fileRef.current.value = "";
   };
 
+  // ===== 题目图片 OCR：溶解成文字+公式，原图留作截图附件 =====
+  const readAsDataURL = (f: File) => new Promise<string>((res) => {
+    const rd = new FileReader();
+    rd.onload = () => res(String(rd.result || ""));
+    rd.readAsDataURL(f);
+  });
+
+  const ocrFiles = async (files: FileList | null) => {
+    if (!files || !files.length) return;
+    for (const f of Array.from(files)) {
+      if (!f.type.startsWith("image/")) continue;
+      const dataUrl = await readAsDataURL(f);
+      if (dataUrl.length > 8 * 1024 * 1024) { setOcrMsg(`「${f.name}」太大（>6MB），已跳过`); continue; }
+      setFImages((arr) => [...arr, dataUrl]);          // 原图同时保留为截图附件
+      setOcrBusy((n) => n + 1);
+      setOcrMsg(`正在识别「${f.name}」…（约 10~30 秒）`);
+      try {
+        const r = await fetch("/tiku/api/problem-ocr", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ image: dataUrl }),
+        });
+        const d = await r.json();
+        if (!r.ok) throw new Error(d.error || "识别失败");
+        const blocks = Array.isArray(d.data?.blocks) ? d.data.blocks : [];
+        setFContent((prev) => {
+          let doc: { type: string; content: unknown[] };
+          try { doc = prev ? JSON.parse(prev) : { type: "doc", content: [] }; }
+          catch { doc = { type: "doc", content: prev ? [{ type: "paragraph", content: [{ type: "text", text: prev }] }] : [] }; }
+          doc.content = [...(doc.content || []), ...blocks];
+          return JSON.stringify(doc);
+        });
+        setOcrMsg(`「${f.name}」识别完成：已溶解为 ${blocks.length} 段文字+公式`);
+      } catch (e) {
+        setOcrMsg(`「${f.name}」识别失败：${e instanceof Error ? e.message : "未知错误"}（原图已保留）`);
+      } finally {
+        setOcrBusy((n) => n - 1);
+      }
+    }
+    if (ocrFileRef.current) ocrFileRef.current.value = "";
+  };
+
+  // 内容 JSON → 纯文本长度（保存前校验）
+  const contentPlainLen = (json: string) => {
+    try {
+      const d = JSON.parse(json || "{}");
+      let t = "";
+      const walk = (n: { text?: string; content?: unknown[] }) => {
+        if (n.text) t += n.text;
+        ((n.content as never[]) || []).forEach(walk);
+      };
+      walk(d);
+      return t.trim().length;
+    } catch { return json.trim().length; }
+  };
+
   // ===== 打开弹窗 =====
   const openNew = () => {
     setEditing(null);
@@ -280,7 +339,7 @@ export function QuestionLibrary() {
     setFChapter(chapterId); setFLesson(lessonId);
     setFExplanation("");
     setFAskedAt(toLocalInput(new Date().toISOString()));
-    setFImages([]); setFOldImages([]); setImgErr("");
+    setFImages([]); setFOldImages([]); setImgErr(""); setOcrMsg("");
     setModalMode("edit");
     setModalOpen(true);
   };
@@ -294,7 +353,7 @@ export function QuestionLibrary() {
     setFLesson(q.lesson ? String(q.lesson.id) : "");
     setFExplanation(q.explanation || "");
     setFAskedAt(toLocalInput(q.askedAt));
-    setFImages([]); setFOldImages(q.images.map((x) => x.imageId)); setImgErr("");
+    setFImages([]); setFOldImages(q.images.map((x) => x.imageId)); setImgErr(""); setOcrMsg("");
   };
 
   // 查看：只读展示问题 + 解释
@@ -358,9 +417,10 @@ export function QuestionLibrary() {
 
   // ===== 保存 =====
   const save = async () => {
-    if (!fContent.trim() && !fImages.length && !fOldImages.length) {
+    if (contentPlainLen(fContent) === 0 && !fImages.length && !fOldImages.length) {
       alert("问题和截图至少要有一样"); return;
     }
+    if (ocrBusy > 0 && !confirm("还有图片正在识别，确定现在保存？（未识别完的内容不会写入）")) return;
     setSaving(true);
     try {
       const payload: Record<string, unknown> = {
@@ -507,8 +567,10 @@ export function QuestionLibrary() {
           )}
           {list.map((q) => (
             <div key={q.id} className="bg-white rounded-lg border shadow-sm p-3">
-              {q.content && (
-                <div className="text-sm text-gray-800 whitespace-pre-wrap leading-relaxed">{q.content}</div>
+              {(q.contentText || q.content) && (
+                <div className="text-sm text-gray-800 whitespace-pre-wrap leading-relaxed">{
+                  (q.contentText || q.content).slice(0, 120) + ((q.contentText || q.content).length > 120 ? "…" : "")
+                }</div>
               )}
               {q.images.length > 0 && (
                 <div className="flex gap-2 mt-2 flex-wrap">
@@ -604,9 +666,11 @@ export function QuestionLibrary() {
                     )}
                   </div>
                 )}
-                {editing.content && (
+                {editing.content && editing.content.startsWith("{") ? (
+                  <div className="text-[15px]"><RichTextEditor content={editing.content} editable={false} plain /></div>
+                ) : editing.content ? (
                   <div className="text-[15px] text-gray-800 whitespace-pre-wrap leading-relaxed">{editing.content}</div>
-                )}
+                ) : null}
                 {editing.images.length > 0 && (
                   <div className="flex gap-2 mt-2 flex-wrap">
                     {editing.images.map((im) => (
@@ -644,14 +708,26 @@ export function QuestionLibrary() {
               <>
             <div className="text-lg font-bold mb-3">{editing ? "编辑问题" : "记一个问题"}</div>
 
-            <textarea
-              value={fContent}
-              onChange={(e) => setFContent(e.target.value)}
-              placeholder="学生的原话，例如：为什么静摩擦力可以做正功？（也可以只留截图）"
-              rows={3}
-              autoFocus
-              className="w-full border rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-blue-200 outline-none"
-            />
+            <div className="flex items-center justify-between mb-1">
+              <label className="text-xs text-gray-500">问题内容（可手写，公式用编辑器插入）</label>
+              <button
+                onClick={() => ocrFileRef.current?.click()}
+                disabled={ocrBusy > 0}
+                className="px-3 py-1 bg-indigo-50 text-indigo-700 border border-indigo-200 rounded-lg text-xs hover:bg-indigo-100 disabled:opacity-50"
+              >
+                {ocrBusy > 0 ? `识别中（${ocrBusy}）…` : "📷 拍照/上传题目图片识别"}
+              </button>
+              <input ref={ocrFileRef} type="file" accept="image/*" multiple hidden onChange={(e) => ocrFiles(e.target.files)} />
+            </div>
+            <div className="border rounded-lg">
+              <RichTextEditor
+                content={fContent}
+                editable={true}
+                plain
+                onChange={(_html, json) => setFContent(JSON.stringify(json))}
+              />
+            </div>
+            {ocrMsg && <div className="text-xs text-indigo-600 mt-1">{ocrMsg}</div>}
 
             <div className="mt-3">
               <div className="text-sm text-gray-600 mb-1">截图（直接粘贴 Ctrl+V，或点按钮选择，可多张）</div>

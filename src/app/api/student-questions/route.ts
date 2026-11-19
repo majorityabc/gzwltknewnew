@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { storeInlineImages } from "@/lib/images";
+import { normalizeContent } from "@/lib/normalize-content";
 
 // 学生问题库：GET 列表 / POST 新建
 // 与题库共用 problem_images 表存图，按 课本→章→课时 归类
@@ -13,6 +14,7 @@ const INCLUDE = {
 };
 
 const DATA_URL_RE = /^data:(image\/[a-zA-Z0-9.+-]+);base64,([\s\S]+)$/;
+
 
 async function saveImages(questionId: number, dataUrls: string[]) {
   for (let i = 0; i < dataUrls.length; i++) {
@@ -40,6 +42,7 @@ export async function GET(request: NextRequest) {
     if (lessonId) where.lessonId = Number(lessonId);
     if (search) {
       where.OR = [
+        { contentText: { contains: search } },
         { content: { contains: search } },
         { studentName: { contains: search } },
       ];
@@ -61,10 +64,10 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
-    const content = String(body.content ?? "").trim();
+    const { content, contentText } = normalizeContent(String(body.content ?? ""));
     const images: string[] = Array.isArray(body.images) ? body.images.filter((x: unknown) => typeof x === "string") : [];
 
-    if (!content && images.length === 0) {
+    if (!contentText && images.length === 0) {
       return NextResponse.json({ error: "问题和截图至少要有一样" }, { status: 400 });
     }
 
@@ -77,6 +80,7 @@ export async function POST(request: NextRequest) {
     const q = await prisma.studentQuestion.create({
       data: {
         content,
+        contentText,
         studentName: body.studentName ? String(body.studentName).trim().slice(0, 30) : null,
         textbookId: body.textbookId ? Number(body.textbookId) : null,
         chapterId: body.chapterId ? Number(body.chapterId) : null,

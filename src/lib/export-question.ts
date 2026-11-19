@@ -20,14 +20,24 @@ function questionBlocks(q: QuestionWithRels, idx: number): unknown[] {
   const blocks: unknown[] = [];
 
   // 标题 = 编号 + 问题原话（完整），不再重复一遍【问题】
+  const plainText = (q as unknown as { contentText?: string }).contentText || "";
   blocks.push({
     type: "paragraph",
     content: [{
       type: "text",
-      text: (idx > 0 ? `问题 ${idx}：` : "") + (q.content || "（截图）"),
+      text: (idx > 0 ? `问题 ${idx}：` : "") + (plainText || "（截图）"),
       marks: [{ type: "bold" }],
     }],
   });
+  // 富文本题干（含公式）若与标题不同形态存在则紧随其后
+  try {
+    const cdoc = JSON.parse(q.content || "{}");
+    const cblocks = Array.isArray(cdoc.content) ? cdoc.content : [];
+    if (cblocks.length > 0 && plainText) {
+      // 题干富文本（公式可编辑）——作为题目正文（标题是摘要，正文保公式）
+      blocks.push(...cblocks);
+    }
+  } catch { /* 老数据纯文本已在标题 */ }
 
   // 截图
   for (const im of q.images) {
