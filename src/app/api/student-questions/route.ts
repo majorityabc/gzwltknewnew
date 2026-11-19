@@ -43,7 +43,7 @@ export async function GET(request: NextRequest) {
     if (search) {
       where.OR = [
         { contentText: { contains: search } },
-        { content: { contains: search } },
+        { askText: { contains: search } },
         { studentName: { contains: search } },
       ];
     }
@@ -64,11 +64,13 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
-    const { content, contentText } = normalizeContent(String(body.content ?? ""));
+    let { content, contentText } = normalizeContent(String(body.content ?? ""));
+    if (content) content = await storeInlineImages(content);   // 编辑器里粘贴的图片落库
     const images: string[] = Array.isArray(body.images) ? body.images.filter((x: unknown) => typeof x === "string") : [];
+    const askText = String(body.askText ?? "").trim().slice(0, 1000);
 
-    if (!contentText && images.length === 0) {
-      return NextResponse.json({ error: "问题和截图至少要有一样" }, { status: 400 });
+    if (!contentText && !askText && images.length === 0) {
+      return NextResponse.json({ error: "题目和疑问至少填一样" }, { status: 400 });
     }
 
     let askedAt = new Date();
@@ -81,6 +83,7 @@ export async function POST(request: NextRequest) {
       data: {
         content,
         contentText,
+        askText,
         studentName: body.studentName ? String(body.studentName).trim().slice(0, 30) : null,
         textbookId: body.textbookId ? Number(body.textbookId) : null,
         chapterId: body.chapterId ? Number(body.chapterId) : null,

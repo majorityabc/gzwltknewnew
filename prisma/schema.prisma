@@ -145,6 +145,7 @@ model StudentQuestion {
   id          Int       @id @default(autoincrement())
   content     String    @default("")                 // 问题内容（TipTap JSON：文字/公式/图片占位）
   contentText String    @default("")                 // 纯文本版（搜索/AI/列表摘要用）
+  askText     String    @default("")                 // 学生针对这道题的具体疑问（纯文本）
   studentName String?   @map("student_name")          // 谁问的（可空）
   textbookId  Int?      @map("textbook_id")
   textbook    Textbook? @relation(fields: [textbookId], references: [id])

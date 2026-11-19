@@ -81,7 +81,8 @@ export async function POST(
 
     const ctx = [
       q.chapter ? `【章节】${q.chapter.title}${q.lesson ? " / " + q.lesson.title : ""}` : "",
-      q.contentText ? `【学生的问题】\n${q.contentText}` : "【学生的问题】（见截图）",
+      q.contentText ? `【题目】\n${q.contentText}` : "【题目】（见内容区图片）",
+      q.askText ? `【学生的疑问】\n${q.askText}` : "",
       `【老师的思路提示】\n${prompt}`,
     ].filter(Boolean).join("\n\n");
 

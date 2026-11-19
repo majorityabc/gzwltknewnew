@@ -17,6 +17,7 @@ interface QuestionItem {
   id: number;
   content: string;
   contentText: string;
+  askText: string;
   studentName: string | null;
   explanation: string;
   askedAt: string;
@@ -172,16 +173,13 @@ export function QuestionLibrary() {
   const [fChapter, setFChapter] = useState("");
   const [fLesson, setFLesson] = useState("");
   const [fExplanation, setFExplanation] = useState("");
+  const [fAskText, setFAskText] = useState("");
   const [fAskedAt, setFAskedAt] = useState(toLocalInput(new Date().toISOString()));
-  const [fImages, setFImages] = useState<string[]>([]);     // 新图 dataURL
-  const [fOldImages, setFOldImages] = useState<string[]>([]); // 编辑时已有图的 imageId
   const [fChapters, setFChapters] = useState<ChapterItem[]>([]);
   const [fLessons, setFLessons] = useState<LessonItem[]>([]);
   const [saving, setSaving] = useState(false);
-  const [imgErr, setImgErr] = useState("");
 
   const [lightbox, setLightbox] = useState("");
-  const fileRef = useRef<HTMLInputElement>(null);
   const ocrFileRef = useRef<HTMLInputElement>(null);
   const [ocrBusy, setOcrBusy] = useState(0);
   const [ocrMsg, setOcrMsg] = useState("");
@@ -234,48 +232,6 @@ export function QuestionLibrary() {
       .then((d) => setFLessons(d.data || []));
   }, [fChapter]);
 
-  // ===== 截图：粘贴 =====
-  useEffect(() => {
-    if (!modalOpen) return;
-    const onPaste = (e: ClipboardEvent) => {
-      const items = e.clipboardData?.items;
-      if (!items) return;
-      for (const it of items) {
-        if (it.type.startsWith("image/")) {
-          const f = it.getAsFile();
-          if (!f) continue;
-          const rd = new FileReader();
-          rd.onload = () => {
-            const u = String(rd.result || "");
-            if (u.length > 8 * 1024 * 1024) { setImgErr("截图太大，超过 6MB"); return; }
-            setFImages((arr) => [...arr, u]);
-            setImgErr("");
-          };
-          rd.readAsDataURL(f);
-          e.preventDefault();
-        }
-      }
-    };
-    window.addEventListener("paste", onPaste);
-    return () => window.removeEventListener("paste", onPaste);
-  }, [modalOpen]);
-
-  const onPickFiles = (files: FileList | null) => {
-    if (!files) return;
-    for (const f of Array.from(files)) {
-      if (!f.type.startsWith("image/")) continue;
-      const rd = new FileReader();
-      rd.onload = () => {
-        const u = String(rd.result || "");
-        if (u.length > 8 * 1024 * 1024) { setImgErr("图片太大，超过 6MB"); return; }
-        setFImages((arr) => [...arr, u]);
-        setImgErr("");
-      };
-      rd.readAsDataURL(f);
-    }
-    if (fileRef.current) fileRef.current.value = "";
-  };
-
   // ===== 题目图片 OCR：溶解成文字+公式，原图留作截图附件 =====
   const readAsDataURL = (f: File) => new Promise<string>((res) => {
     const rd = new FileReader();
@@ -289,7 +245,14 @@ export function QuestionLibrary() {
       if (!f.type.startsWith("image/")) continue;
       const dataUrl = await readAsDataURL(f);
       if (dataUrl.length > 8 * 1024 * 1024) { setOcrMsg(`「${f.name}」太大（>6MB），已跳过`); continue; }
-      setFImages((arr) => [...arr, dataUrl]);          // 原图同时保留为截图附件
+      // 原图作为图片节点插到题目内容开头（不再有独立截图附件）
+      setFContent((prev) => {
+        let doc: { type: string; content: unknown[] };
+        try { doc = prev ? JSON.parse(prev) : { type: "doc", content: [] }; }
+        catch { doc = { type: "doc", content: [] }; }
+        doc.content = [{ type: "paragraph", content: [{ type: "image", attrs: { src: dataUrl } }] }, ...(doc.content || [])];
+        return JSON.stringify(doc);
+      });
       setOcrBusy((n) => n + 1);
       setOcrMsg(`正在识别「${f.name}」…（约 10~30 秒）`);
       try {
@@ -309,7 +272,7 @@ export function QuestionLibrary() {
         });
         setOcrMsg(`「${f.name}」识别完成：已溶解为 ${blocks.length} 段文字+公式`);
       } catch (e) {
-        setOcrMsg(`「${f.name}」识别失败：${e instanceof Error ? e.message : "未知错误"}（原图已保留）`);
+        setOcrMsg(`「${f.name}」识别失败：${e instanceof Error ? e.message : "未知错误"}（原图已留在题目区，可手动删除）`);
       } finally {
         setOcrBusy((n) => n - 1);
       }
@@ -338,8 +301,9 @@ export function QuestionLibrary() {
     setFTextbook(textbookId || (textbooks[0] ? String(textbooks[0].id) : ""));
     setFChapter(chapterId); setFLesson(lessonId);
     setFExplanation("");
+    setFAskText("");
     setFAskedAt(toLocalInput(new Date().toISOString()));
-    setFImages([]); setFOldImages([]); setImgErr(""); setOcrMsg("");
+    setOcrMsg("");
     setModalMode("edit");
     setModalOpen(true);
   };
@@ -352,8 +316,9 @@ export function QuestionLibrary() {
     setFChapter(q.chapter ? String(q.chapter.id) : "");
     setFLesson(q.lesson ? String(q.lesson.id) : "");
     setFExplanation(q.explanation || "");
+    setFAskText(q.askText || "");
     setFAskedAt(toLocalInput(q.askedAt));
-    setFImages([]); setFOldImages(q.images.map((x) => x.imageId)); setImgErr(""); setOcrMsg("");
+    setOcrMsg("");
   };
 
   // 查看：只读展示问题 + 解释
@@ -417,41 +382,28 @@ export function QuestionLibrary() {
 
   // ===== 保存 =====
   const save = async () => {
-    if (contentPlainLen(fContent) === 0 && !fImages.length && !fOldImages.length) {
-      alert("问题和截图至少要有一样"); return;
+    if (contentPlainLen(fContent) === 0 && !fAskText.trim()) {
+      alert("题目内容和学生的疑问至少填一样"); return;
     }
     if (ocrBusy > 0 && !confirm("还有图片正在识别，确定现在保存？（未识别完的内容不会写入）")) return;
     setSaving(true);
     try {
       const payload: Record<string, unknown> = {
-        content: fContent.trim(),
+        content: fContent,
+        askText: fAskText.trim(),
         studentName: fStudent.trim() || null,
         textbookId: fTextbook ? Number(fTextbook) : null,
         chapterId: fChapter ? Number(fChapter) : null,
         lessonId: fLesson ? Number(fLesson) : null,
-        explanation: fExplanation,
         askedAt: new Date(fAskedAt).toISOString(),
+        explanation: fExplanation,
       };
       if (editing) {
-        // 编辑：保留的旧图读成 dataURL 传回（后端全量重建），简化处理
-        const oldAsData: string[] = [];
-        for (const id of fOldImages) {
-          const r = await fetch(`/tiku/api/images/${id}`);
-          const b = await r.blob();
-          const u = await new Promise<string>((res) => {
-            const rd = new FileReader();
-            rd.onload = () => res(String(rd.result || ""));
-            rd.readAsDataURL(b);
-          });
-          oldAsData.push(u);
-        }
-        payload.images = [...oldAsData, ...fImages];
         await fetch(`/tiku/api/student-questions/${editing.id}`, {
           method: "PATCH", headers: { "Content-Type": "application/json" },
           body: JSON.stringify(payload),
         });
       } else {
-        payload.images = fImages;
         await fetch("/tiku/api/student-questions", {
           method: "POST", headers: { "Content-Type": "application/json" },
           body: JSON.stringify(payload),
@@ -567,11 +519,16 @@ export function QuestionLibrary() {
           )}
           {list.map((q) => (
             <div key={q.id} className="bg-white rounded-lg border shadow-sm p-3">
-              {(q.contentText || q.content) && (
-                <div className="text-sm text-gray-800 whitespace-pre-wrap leading-relaxed">{
-                  (q.contentText || q.content).slice(0, 120) + ((q.contentText || q.content).length > 120 ? "…" : "")
-                }</div>
+              {q.askText && (
+                <div className="text-sm text-gray-800 whitespace-pre-wrap leading-relaxed font-medium">{q.askText}</div>
               )}
+              {q.contentText ? (
+                <div className="text-xs text-gray-500 mt-0.5 truncate">题目：{
+                  q.contentText.slice(0, 80) + (q.contentText.length > 80 ? "…" : "")
+                }</div>
+              ) : (q.images.length > 0 || (q.content || "").includes('"image"')) ? (
+                <div className="text-xs text-gray-400 mt-0.5">题目：（图片）</div>
+              ) : null}
               {q.images.length > 0 && (
                 <div className="flex gap-2 mt-2 flex-wrap">
                   {q.images.map((im) => (
@@ -671,6 +628,12 @@ export function QuestionLibrary() {
                 ) : editing.content ? (
                   <div className="text-[15px] text-gray-800 whitespace-pre-wrap leading-relaxed">{editing.content}</div>
                 ) : null}
+                {editing.askText && (
+                  <div className="mt-3 bg-amber-50/70 border border-amber-100 rounded-lg px-3 py-2">
+                    <div className="text-[11px] text-amber-700 font-medium mb-0.5">学生的疑问</div>
+                    <div className="text-[15px] text-gray-800 whitespace-pre-wrap leading-relaxed">{editing.askText}</div>
+                  </div>
+                )}
                 {editing.images.length > 0 && (
                   <div className="flex gap-2 mt-2 flex-wrap">
                     {editing.images.map((im) => (
@@ -709,7 +672,7 @@ export function QuestionLibrary() {
             <div className="text-lg font-bold mb-3">{editing ? "编辑问题" : "记一个问题"}</div>
 
             <div className="flex items-center justify-between mb-1">
-              <label className="text-xs text-gray-500">问题内容（可手写，公式用编辑器插入）</label>
+              <label className="text-xs text-gray-500 font-medium">① 题目（直接粘贴题目图片到这里，自动识别溶解；也可手写）</label>
               <button
                 onClick={() => ocrFileRef.current?.click()}
                 disabled={ocrBusy > 0}
@@ -730,34 +693,16 @@ export function QuestionLibrary() {
             {ocrMsg && <div className="text-xs text-indigo-600 mt-1">{ocrMsg}</div>}
 
             <div className="mt-3">
-              <div className="text-sm text-gray-600 mb-1">截图（直接粘贴 Ctrl+V，或点按钮选择，可多张）</div>
-              <div className="flex gap-2 flex-wrap items-center">
-                {fOldImages.map((id) => (
-                  <div key={id} className="relative">
-                    <img src={`/tiku/api/images/${id}`} className="h-20 rounded border" alt="" />
-                    <button
-                      onClick={() => setFOldImages((a) => a.filter((x) => x !== id))}
-                      className="absolute -top-1.5 -right-1.5 bg-red-500 text-white rounded-full w-5 h-5 text-xs leading-none"
-                    >×</button>
-                  </div>
-                ))}
-                {fImages.map((u, i) => (
-                  <div key={i} className="relative">
-                    <img src={u} className="h-20 rounded border" alt="" />
-                    <button
-                      onClick={() => setFImages((a) => a.filter((_, j) => j !== i))}
-                      className="absolute -top-1.5 -right-1.5 bg-red-500 text-white rounded-full w-5 h-5 text-xs leading-none"
-                    >×</button>
-                  </div>
-                ))}
-                <button
-                  onClick={() => fileRef.current?.click()}
-                  className="h-20 w-20 border-2 border-dashed rounded text-gray-400 hover:text-blue-500 hover:border-blue-300 text-2xl"
-                >＋</button>
-                <input ref={fileRef} type="file" accept="image/*" multiple hidden onChange={(e) => onPickFiles(e.target.files)} />
-              </div>
-              {imgErr && <div className="text-xs text-red-500 mt-1">{imgErr}</div>}
+              <label className="text-xs text-gray-500 font-medium">② 学生的疑问（他/她针对这道题问了什么）</label>
+              <textarea
+                value={fAskText}
+                onChange={(e) => setFAskText(e.target.value)}
+                rows={2}
+                placeholder="例：为什么这里 R2 变大总电阻反而变小？"
+                className="w-full border rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-blue-200 outline-none"
+              />
             </div>
+
 
             <div className="grid grid-cols-2 gap-3 mt-3">
               <div>

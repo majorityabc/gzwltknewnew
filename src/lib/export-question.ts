@@ -47,6 +47,18 @@ function questionBlocks(q: QuestionWithRels, idx: number): unknown[] {
     });
   }
 
+  // 学生的疑问（独立一段，斜体弱示）
+  const ask = (q as unknown as { askText?: string }).askText || "";
+  if (ask) {
+    blocks.push({
+      type: "paragraph",
+      content: [
+        { type: "text", text: "学生疑问：", marks: [{ type: "bold" }] },
+        { type: "text", text: ask },
+      ],
+    });
+  }
+
   // 解释直接跟在题目后面，不加「我的解释」标签
   let expl: { content?: unknown[] } = { content: [] };
   try { expl = JSON.parse(q.explanation || "{}"); } catch { /* 忽略 */ }
