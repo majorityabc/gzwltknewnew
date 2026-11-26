@@ -3,8 +3,8 @@
 import { useState, useCallback, useEffect, useRef } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import { ChapterTree } from "@/components/chapter-tree";
-import { KnowledgePointList } from "@/components/knowledge-point-list";
+import { NavTree } from "@/components/nav-tree";
+
 import { ProblemList, TagItem, tagChipClass } from "@/components/problem-list";
 import type { ProblemItem } from "@/components/problem-list";
 import { BasketView } from "@/components/exam-basket";
@@ -590,25 +590,16 @@ export default function HomePage() {
         />
       ) : (
       <>
-      {/* Main 3-column area */}
+      {/* Main area: 导航树 + 题目区 */}
       <div className="flex-1 flex gap-0 overflow-hidden">
-        {/* Left: Chapter tree */}
-        <div className="w-60 flex-shrink-0 p-2">
-          <ChapterTree
+        {/* Left: 章节+知识点 合并导航树 */}
+        <div className="w-72 flex-shrink-0 p-2">
+          <NavTree
             selectedChapterId={selectedChapterId}
-            onSelectChapter={handleSelectChapter}
-            onTextbookChange={(id, name) => { setSelectedTextbookId(id); setSelectedTextbookName(name); }}
-          />
-        </div>
-
-        {/* Middle: Knowledge point list */}
-        <div className="w-64 flex-shrink-0 p-2 pl-0">
-          <KnowledgePointList
-            chapterId={selectedChapterId}
-            chapterTitle={selectedChapterTitle}
-            textbookId={selectedTextbookId}
             selectedKpId={selectedKpId}
+            onSelectChapter={handleSelectChapter}
             onSelectKnowledgePoint={handleSelectKnowledgePoint}
+            onTextbookChange={(id, name) => { setSelectedTextbookId(id); setSelectedTextbookName(name); }}
           />
         </div>
 
