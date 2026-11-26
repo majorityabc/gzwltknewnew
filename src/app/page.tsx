@@ -72,6 +72,7 @@ export default function HomePage() {
   const [kpSearchResults, setKpSearchResults] = useState<{ id: number; name: string; chapterId: number; chapter?: { id: number; title: string; textbookId: number } }[]>([]);
   const [showKpSearch, setShowKpSearch] = useState(false);
   const [addingKp, setAddingKp] = useState(false);
+  const [chapterKps, setChapterKps] = useState<{ id: number; name: string; _count?: { problems: number } }[]>([]);
   const [kpError, setKpError] = useState<string | null>(null);
   const [kpSearching, setKpSearching] = useState(false);
   const kpSearchRef = useRef<HTMLDivElement>(null);
@@ -450,6 +451,15 @@ export default function HomePage() {
     }
   }, [selectedProblem, selectedProblemId, selectedKpId]);
 
+  // 打开「添加知识点」时：拉当前章节全部知识点供直接点选
+  useEffect(() => {
+    if (!showKpSearch || !selectedChapterId) { setChapterKps([]); return; }
+    fetch(`/tiku/api/knowledge-points?chapterId=${selectedChapterId}`)
+      .then((r) => r.json())
+      .then((d) => setChapterKps(d.data || []))
+      .catch(() => setChapterKps([]));
+  }, [showKpSearch, selectedChapterId]);
+
   // Close KP search on outside click
   useEffect(() => {
     const handler = (e: MouseEvent) => {
@@ -735,6 +745,36 @@ export default function HomePage() {
                               搜索
                             </button>
                           </div>
+                          {kpSearchResults.length === 0 && !kpSearchQuery.trim() && (
+                            <div className="border rounded max-h-44 overflow-y-auto bg-white">
+                              {chapterKps.length === 0 && (
+                                <div className="px-2 py-1.5 text-xs text-gray-400">
+                                  {selectedChapterId ? "本章暂无知识点" : "（左侧先选中章节，这里会列出该章所有知识点）"}
+                                </div>
+                              )}
+                              {chapterKps.map((kp) => {
+                                const alreadyAdded = selectedProblem.knowledgePoints.some(
+                                  (pkp) => pkp.knowledgePoint.id === kp.id
+                                );
+                                return (
+                                  <button
+                                    key={kp.id}
+                                    onClick={() => handleAddKpToProblem(kp.id)}
+                                    disabled={alreadyAdded || addingKp}
+                                    className={`w-full text-left px-2 py-1 text-xs border-b last:border-b-0 transition-colors ${
+                                      alreadyAdded
+                                        ? "text-gray-300 cursor-not-allowed bg-gray-50"
+                                        : "hover:bg-blue-50 text-gray-700"
+                                    }`}
+                                  >
+                                    {kp.name}
+                                    <span className="text-gray-400 ml-1">{kp._count?.problems ?? 0}题</span>
+                                    {alreadyAdded && <span className="text-gray-300 ml-1">已添加</span>}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          )}
                           {kpSearchResults.length > 0 && (
                             <div className="border rounded max-h-32 overflow-y-auto">
                               {kpSearchResults.map((kp) => {
