@@ -5,7 +5,7 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { ChapterTree } from "@/components/chapter-tree";
 import { KnowledgePointList } from "@/components/knowledge-point-list";
-import { ProblemList } from "@/components/problem-list";
+import { ProblemList, TagItem, tagChipClass } from "@/components/problem-list";
 import type { ProblemItem } from "@/components/problem-list";
 import { BasketView } from "@/components/exam-basket";
 import { PaperLibrary } from "@/components/paper-library";
@@ -76,6 +76,13 @@ export default function HomePage() {
   const [kpSearching, setKpSearching] = useState(false);
   const kpSearchRef = useRef<HTMLDivElement>(null);
 
+  // 自由标签：筛选 + 编辑弹窗打标签
+  const [allTags, setAllTags] = useState<TagItem[]>([]);
+  const [selectedTagIds, setSelectedTagIds] = useState<number[]>([]);
+  const [showTagInput, setShowTagInput] = useState(false);
+  const [tagInput, setTagInput] = useState("");
+  const [addingTag, setAddingTag] = useState(false);
+
   // Basket state
   const [basketItems, setBasketItems] = useState<BasketItem[]>([]);
   const [exporting, setExporting] = useState(false);
@@ -90,6 +97,7 @@ export default function HomePage() {
     setSelectedProblemId(null);
     setSelectedProblem(null);
     setProblems([]);
+    setSelectedTagIds([]);
   }, []);
 
   // Select knowledge point → load problems
@@ -98,31 +106,95 @@ export default function HomePage() {
     setSelectedKpName(name);
     setSelectedProblemId(null);
     setSelectedProblem(null);
+    setSelectedTagIds([]);
   }, []);
 
-  useEffect(() => {
-    if (!selectedKpId) {
-      setProblems([]);
-      return;
-    }
+  const loadTags = useCallback(async () => {
+    try {
+      const r = await fetch("/tiku/api/tags");
+      const d = await r.json();
+      setAllTags(d.data || []);
+    } catch { /* 静默 */ }
+  }, []);
+
+  useEffect(() => { loadTags(); }, [loadTags]);
+
+  // 统一加载：标签筛选优先于知识点筛选（多标签为 AND 语义）
+  const fetchProblems = useCallback(async (): Promise<ProblemItem[]> => {
     setLoading(true);
-    fetch(`/tiku/api/problems?knowledgePointId=${selectedKpId}`)
-      .then((r) => r.json())
-      .then((d) => setProblems(d.data || []))
-      .catch(() => setProblems([]))
-      .finally(() => setLoading(false));
-  }, [selectedKpId]);
+    try {
+      const url = selectedTagIds.length > 0
+        ? `/tiku/api/problems?tagIds=${selectedTagIds.join(",")}`
+        : selectedKpId
+          ? `/tiku/api/problems?knowledgePointId=${selectedKpId}`
+          : null;
+      if (!url) { setProblems([]); return []; }
+      const r = await fetch(url);
+      const d = await r.json();
+      const list: ProblemItem[] = d.data || [];
+      setProblems(list);
+      return list;
+    } catch {
+      setProblems([]);
+      return [];
+    } finally {
+      setLoading(false);
+    }
+  }, [selectedTagIds, selectedKpId]);
+
+  useEffect(() => { fetchProblems(); }, [fetchProblems]);
 
   // Refresh problems after mutations (notes, KP tags)
-  const refreshProblems = useCallback(() => {
-    if (!selectedKpId) return;
-    setLoading(true);
-    fetch(`/tiku/api/problems?knowledgePointId=${selectedKpId}`)
-      .then((r) => r.json())
-      .then((d) => setProblems(d.data || []))
-      .catch(() => setProblems([]))
-      .finally(() => setLoading(false));
-  }, [selectedKpId]);
+  const refreshProblems = useCallback(() => { fetchProblems(); }, [fetchProblems]);
+
+  const handleToggleTag = useCallback((id: number) => {
+    setSelectedTagIds((prev) => prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]);
+  }, []);
+
+  const handleClearTags = useCallback(() => setSelectedTagIds([]), []);
+
+  // 删除标签本身（不删题）；仅影响标签与其关联
+  const handleDeleteTag = useCallback(async (id: number, name: string) => {
+    if (!window.confirm(`删除标签「${name}」？
+题目本身不受影响。`)) return;
+    await fetch(`/tiku/api/tags?id=${id}`, { method: "DELETE" });
+    setSelectedTagIds((prev) => prev.filter((x) => x !== id));
+    await loadTags();
+  }, [loadTags]);
+
+  // 编辑弹窗：给当前题目贴标签（tagId 直接贴；name 自动建标签再贴）
+  const handleAddTag = useCallback(async (tagIdOrName: number | string) => {
+    const pid = selectedProblem?.id ?? selectedProblemId;
+    if (!pid) return;
+    if (typeof tagIdOrName === "string" && !tagIdOrName.trim()) return;
+    setAddingTag(true);
+    try {
+      const body = typeof tagIdOrName === "number" ? { tagId: tagIdOrName } : { name: tagIdOrName.trim() };
+      const r = await fetch(`/tiku/api/problems/${pid}/tags`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      if (!r.ok) return;
+      const d = await r.json();
+      if (d.data) setSelectedProblem(d.data);
+      await fetchProblems();
+      await loadTags();
+      setTagInput("");
+    } finally {
+      setAddingTag(false);
+    }
+  }, [selectedProblem, selectedProblemId, fetchProblems, loadTags]);
+
+  // 编辑弹窗：摘除标签
+  const handleRemoveTag = useCallback(async (tagId: number) => {
+    const pid = selectedProblem?.id ?? selectedProblemId;
+    if (!pid) return;
+    await fetch(`/tiku/api/problems/${pid}/tags?tagId=${tagId}`, { method: "DELETE" });
+    setSelectedProblem((prev) => prev ? { ...prev, tags: (prev.tags || []).filter((t) => t.tag.id !== tagId) } : prev);
+    await fetchProblems();
+    await loadTags();
+  }, [selectedProblem, selectedProblemId, fetchProblems, loadTags]);
 
   // Load full problem when selected for editing
   const handleSelectProblem = useCallback((id: number) => {
@@ -640,7 +712,7 @@ export default function HomePage() {
                             onClick={() => setShowKpSearch(true)}
                             className="text-xs px-2 py-0.5 text-blue-500 hover:bg-blue-50 rounded border border-dashed border-blue-300 transition-colors"
                           >
-                            + 添加标签
+                            + 添加知识点
                           </button>
                         )}
                       </div>
@@ -703,6 +775,81 @@ export default function HomePage() {
                           )}
                           {addingKp && (
                             <div className="mt-1 text-xs text-gray-400">添加中...</div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* 自由标签 — 教师自定义，一题多标签 */}
+                    <div>
+                      <div className="text-xs text-gray-400 mb-1">标签：</div>
+                      <div className="flex flex-wrap gap-1 mb-2 items-center">
+                        {(selectedProblem.tags || []).map((pt) => (
+                          <span
+                            key={pt.tag.id}
+                            className={`text-xs px-2 py-0.5 rounded-full border inline-flex items-center gap-1 group ${tagChipClass(pt.tag.id)}`}
+                          >
+                            {pt.tag.name}
+                            <button
+                              onClick={() => handleRemoveTag(pt.tag.id)}
+                              className="hover:text-red-500 leading-none opacity-0 group-hover:opacity-100 transition-opacity"
+                              title="移除此标签"
+                            >
+                              ×
+                            </button>
+                          </span>
+                        ))}
+                        {!showTagInput && (
+                          <button
+                            onClick={() => setShowTagInput(true)}
+                            className="text-xs px-2 py-0.5 text-gray-500 hover:bg-gray-50 rounded-full border border-dashed border-gray-300 transition-colors"
+                          >
+                            + 添加标签
+                          </button>
+                        )}
+                      </div>
+                      {showTagInput && (
+                        <div className="border rounded-lg p-2 bg-gray-50/60">
+                          <div className="flex gap-1 mb-1.5">
+                            <input
+                              type="text"
+                              value={tagInput}
+                              onChange={(e) => setTagInput(e.target.value)}
+                              onKeyDown={(e) => { if (e.key === "Enter" && tagInput.trim()) handleAddTag(tagInput); }}
+                              placeholder="输入新标签名，回车创建并贴上"
+                              className="flex-1 border rounded px-2 py-1 text-xs bg-white"
+                              autoFocus
+                            />
+                            <button
+                              onClick={() => handleAddTag(tagInput)}
+                              disabled={!tagInput.trim() || addingTag}
+                              className="px-2 py-1 bg-gray-800 text-white text-xs rounded hover:bg-gray-700 disabled:opacity-40 transition-colors"
+                            >
+                              {addingTag ? "…" : "创建"}
+                            </button>
+                            <button
+                              onClick={() => { setShowTagInput(false); setTagInput(""); }}
+                              className="px-2 py-1 text-xs text-gray-400 hover:text-gray-600"
+                            >
+                              取消
+                            </button>
+                          </div>
+                          {allTags.filter((t) => !(selectedProblem.tags || []).some((pt) => pt.tag.id === t.id)).length > 0 && (
+                            <div className="flex flex-wrap gap-1 items-center">
+                              <span className="text-[11px] text-gray-400">已有标签:</span>
+                              {allTags
+                                .filter((t) => !(selectedProblem.tags || []).some((pt) => pt.tag.id === t.id))
+                                .map((t) => (
+                                  <button
+                                    key={t.id}
+                                    onClick={() => handleAddTag(t.id)}
+                                    disabled={addingTag}
+                                    className={`text-xs px-2 py-0.5 rounded-full border hover:opacity-75 transition-opacity ${tagChipClass(t.id)}`}
+                                  >
+                                    {t.name}
+                                  </button>
+                                ))}
+                            </div>
                           )}
                         </div>
                       )}
@@ -786,34 +933,75 @@ export default function HomePage() {
               );
             }
 
-            // State 2: KP selected, show problem list
-            if (selectedKpId) {
-              return (
-                <ProblemList
-                  problems={problems}
-                  loading={loading}
-                  selectedProblemId={selectedProblemId}
-                  basketProblemIds={basketProblemIds}
-                  selectedKpName={selectedKpName}
-                  chapterId={selectedChapterId}
-                  textbookId={selectedTextbookId}
-                  selectedKpId={selectedKpId}
-                  selectedChapterTitle={selectedChapterTitle}
-                  onSelectProblem={handleSelectProblem}
-                  onToggleBasket={handleToggleBasket}
-                  onRefresh={refreshProblems}
-                />
-              );
-            }
-
-            // State 1: No KP selected
+            // State 2/1：非编辑态 = 标签筛选栏 +（题目列表 | 占位）
             return (
-              <div className="bg-white border rounded-lg h-full flex items-center justify-center">
-                <div className="text-center text-gray-400">
-                  <div className="text-4xl mb-3">📚</div>
-                  <p className="text-sm">
-                    在中间栏点击知识点或搜索知识点来查看题目
-                  </p>
+              <div className="flex flex-col h-full gap-2 min-h-0">
+                {allTags.length > 0 && (
+                  <div className="bg-white border rounded-lg px-3 py-1.5 flex flex-wrap gap-1 items-center flex-shrink-0">
+                    <span className="text-[11px] text-gray-400 mr-0.5">标签筛选:</span>
+                    {allTags.map((t) => {
+                      const active = selectedTagIds.includes(t.id);
+                      return (
+                        <span key={t.id} className="relative group/tag inline-flex">
+                          <button
+                            onClick={() => handleToggleTag(t.id)}
+                            className={`text-[11px] px-1.5 py-0.5 rounded-full border transition-colors ${
+                              active
+                                ? "bg-gray-800 text-white border-gray-800"
+                                : tagChipClass(t.id) + " hover:opacity-75"
+                            }`}
+                            title={typeof t.problemCount === "number" ? `${t.problemCount} 道题` : undefined}
+                          >
+                            {t.name}{typeof t.problemCount === "number" && t.problemCount > 0 ? ` ${t.problemCount}` : ""}
+                          </button>
+                          <button
+                            onClick={() => handleDeleteTag(t.id, t.name)}
+                            className="absolute -top-1 -right-1 w-3.5 h-3.5 rounded-full bg-gray-400 text-white text-[9px] leading-none hidden group-hover/tag:flex items-center justify-center hover:bg-red-500"
+                            title={`删除标签「${t.name}」（不删题）`}
+                          >
+                            ×
+                          </button>
+                        </span>
+                      );
+                    })}
+                    {selectedTagIds.length > 0 && (
+                      <button
+                        onClick={handleClearTags}
+                        className="text-[11px] px-1.5 py-0.5 text-gray-400 hover:text-red-500 transition-colors"
+                      >
+                        × 清除筛选
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                <div className="flex-1 min-h-0">
+                  {(selectedKpId || selectedTagIds.length > 0) ? (
+                    <ProblemList
+                      problems={problems}
+                      loading={loading}
+                      selectedProblemId={selectedProblemId}
+                      basketProblemIds={basketProblemIds}
+                      selectedKpName={selectedTagIds.length > 0 ? null : selectedKpName}
+                      chapterId={selectedChapterId}
+                      textbookId={selectedTextbookId}
+                      selectedKpId={selectedKpId}
+                      selectedChapterTitle={selectedChapterTitle}
+                      onSelectProblem={handleSelectProblem}
+                      onToggleBasket={handleToggleBasket}
+                      onRefresh={refreshProblems}
+                      emptyMessage={selectedTagIds.length > 0 ? "该标签（组合）下暂无题目" : undefined}
+                    />
+                  ) : (
+                    <div className="bg-white border rounded-lg h-full flex items-center justify-center">
+                      <div className="text-center text-gray-400">
+                        <div className="text-4xl mb-3">📚</div>
+                        <p className="text-sm">
+                          在中间栏点击知识点、搜索知识点，或点上方标签来查看题目
+                        </p>
+                      </div>
+                    </div>
+                  )}
                 </div>
               </div>
             );

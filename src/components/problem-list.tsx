@@ -16,6 +16,17 @@ interface ProblemKnowledgePoint {
   };
 }
 
+export interface TagItem {
+  id: number;
+  name: string;
+  color: string;
+  problemCount?: number;
+}
+
+export interface ProblemTag {
+  tag: TagItem;
+}
+
 export interface ProblemItem {
   id: number;
   content: string;
@@ -27,6 +38,7 @@ export interface ProblemItem {
   answer?: string | null;
   createdAt: string;
   knowledgePoints: ProblemKnowledgePoint[];
+  tags?: ProblemTag[];
 }
 
 interface ProblemListProps {
@@ -44,6 +56,17 @@ interface ProblemListProps {
   onRefresh: () => void;
   emptyMessage?: string;
 }
+
+/** 标签自动配色：按 id 取色板，教师不用操心颜色 */
+const TAG_PALETTE = [
+  "bg-rose-50 text-rose-600 border-rose-200",
+  "bg-amber-50 text-amber-600 border-amber-200",
+  "bg-emerald-50 text-emerald-600 border-emerald-200",
+  "bg-cyan-50 text-cyan-600 border-cyan-200",
+  "bg-violet-50 text-violet-600 border-violet-200",
+  "bg-pink-50 text-pink-600 border-pink-200",
+];
+export const tagChipClass = (tagId: number) => TAG_PALETTE[tagId % TAG_PALETTE.length];
 
 export function ProblemList({
   problems,
@@ -142,6 +165,14 @@ export function ProblemList({
                         className="text-xs px-1.5 py-0.5 bg-blue-50 text-blue-600 rounded"
                       >
                         {kp.knowledgePoint.name}
+                      </span>
+                    ))}
+                    {(p.tags || []).map((pt) => (
+                      <span
+                        key={pt.tag.id}
+                        className={`text-xs px-1.5 py-0.5 rounded-full border ${tagChipClass(pt.tag.id)}`}
+                      >
+                        {pt.tag.name}
                       </span>
                     ))}
                   </div>

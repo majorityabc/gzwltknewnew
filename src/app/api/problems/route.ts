@@ -16,7 +16,21 @@ export async function GET(request: NextRequest) {
       if (idList.length === 0) return NextResponse.json({ data: [] });
       const problems = await prisma.problem.findMany({
         where: { id: { in: idList } },
-        include: { knowledgePoints: { include: { knowledgePoint: true } } },
+        include: { knowledgePoints: { include: { knowledgePoint: true } }, tags: { include: { tag: true } } },
+      });
+      return NextResponse.json({ data: problems });
+    }
+
+    // 按自由标签过滤：tagIds=1,2 表示同时含这些标签（AND）
+    const tagIdsRaw = searchParams.get("tagIds");
+    if (tagIdsRaw) {
+      const tagIds = tagIdsRaw.split(",").map((x) => Number(x.trim())).filter((n) => Number.isFinite(n) && n > 0);
+      if (tagIds.length === 0) return NextResponse.json({ data: [] });
+      const problems = await prisma.problem.findMany({
+        where: { AND: tagIds.map((tagId) => ({ tags: { some: { tagId } } })) },
+        include: { knowledgePoints: { include: { knowledgePoint: true } }, tags: { include: { tag: true } } },
+        orderBy: { createdAt: "desc" },
+        take: 200,
       });
       return NextResponse.json({ data: problems });
     }
@@ -28,11 +42,7 @@ export async function GET(request: NextRequest) {
             some: { knowledgePoint: { name: { contains: search } } },
           },
         },
-        include: {
-          knowledgePoints: {
-            include: { knowledgePoint: true },
-          },
-        },
+        include: { knowledgePoints: { include: { knowledgePoint: true } }, tags: { include: { tag: true } } },
         orderBy: { createdAt: "desc" },
         take: 100,
       });
@@ -52,11 +62,7 @@ export async function GET(request: NextRequest) {
           some: { knowledgePointId: Number(knowledgePointId) },
         },
       },
-      include: {
-        knowledgePoints: {
-          include: { knowledgePoint: true },
-        },
-      },
+      include: { knowledgePoints: { include: { knowledgePoint: true } }, tags: { include: { tag: true } } },
       orderBy: { createdAt: "desc" },
     });
 

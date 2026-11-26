@@ -73,6 +73,7 @@ model Problem {
   answer         String?                                               // 答案（TipTap JSON）
   createdAt      DateTime                 @default(now()) @map("created_at")
   knowledgePoints ProblemKnowledgePoint[]
+  tags            ProblemTag[]
 
   @@index([contentHash])
   @@map("problems")
@@ -171,4 +172,25 @@ model StudentQuestionImage {
   sortOrder  Int             @default(0) @map("sort_order")
 
   @@map("student_question_images")
+}
+
+// 自由标签：教师自定义，一题多标签
+model Tag {
+  id        Int          @id @default(autoincrement())
+  name      String       @unique
+  color     String       @default("")                // 可选 hex 颜色，空则自动配色
+  createdAt DateTime     @default(now()) @map("created_at")
+  problems  ProblemTag[]
+
+  @@map("tags")
+}
+
+model ProblemTag {
+  problemId Int     @map("problem_id")
+  tagId     Int     @map("tag_id")
+  problem   Problem @relation(fields: [problemId], references: [id], onDelete: Cascade)
+  tag       Tag     @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+  @@id([problemId, tagId])
+  @@map("problem_tags")
 }
