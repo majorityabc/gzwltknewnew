@@ -74,18 +74,23 @@ export function docParagraphsToTipTapJson(paragraphs: DocParagraph[]): object {
     }
     flushTable();
 
-    const inlines = para.runs.map(runToInline).filter(Boolean) as TipTapNode[];
-
-    // Skip empty paragraphs
-    if (!inlines.length) continue;
+    // 图片必须输出为块级节点（TipTap 官方 image 扩展是块级，内联会被编辑器静默丢弃）
+    const textRuns = para.runs.filter((r) => r.type !== "image");
+    const imgRuns = para.runs.filter((r) => r.type === "image");
+    const inlines = textRuns.map(runToInline).filter(Boolean) as TipTapNode[];
 
     const headingLevel = styleToHeadingLevel(para.style);
 
-    content.push({
-      type: headingLevel ? "heading" : "paragraph",
-      ...(headingLevel ? { attrs: { level: headingLevel } } : {}),
-      content: inlines,
-    });
+    if (inlines.length) {
+      content.push({
+        type: headingLevel ? "heading" : "paragraph",
+        ...(headingLevel ? { attrs: { level: headingLevel } } : {}),
+        content: inlines,
+      });
+    }
+    for (const img of imgRuns) {
+      content.push({ type: "image", attrs: { src: img.src, alt: img.alt || "" } });
+    }
   }
   flushTable();
 

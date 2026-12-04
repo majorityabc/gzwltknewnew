@@ -264,7 +264,7 @@ function extractParagraph(
   if (pPr) {
     const pStyle = findChild(pPr, "pStyle");
     if (pStyle) {
-      style = attr(pStyle, "val") || "";
+      style = attr(pStyle, "w:val") || attr(pStyle, "val") || "";
     }
   }
 
